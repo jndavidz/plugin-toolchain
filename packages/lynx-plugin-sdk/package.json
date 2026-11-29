@@ -1,6 +1,6 @@
 {
   "name": "@songloft/lynx-plugin-sdk",
-  "version": "0.1.0",
+  "version": "2.26.0",
   "description": "SDK for Songloft plugins rendered via Lynx native (renderEngine: lynx)",
   "type": "module",
   "main": "dist/index.js",
@@ -16,9 +16,20 @@
     "dev": "tsc --watch",
     "test": "node --test tests/*.test.mjs"
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "license": "MIT",
   "devDependencies": {
     "typescript": "~5.8.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/songloft-org/plugin-toolchain.git",
+    "directory": "packages/lynx-plugin-sdk"
   }
 }

@@ -83,12 +83,46 @@ export interface SetQueueOptions {
   sourcePlaylistId?: number;
 }
 
+/** Temporary host audio effects for a plugin's playback session. */
+export interface PlaybackAudioEffects {
+  equalizer?: { preset: string };
+  reverb?: { preset: string };
+  stereoWidth?: { preset: string };
+}
+
+export interface PlaybackAudioEffectsState {
+  playbackId: string | null;
+  supported: {
+    equalizer?: { presets: string[] };
+    reverb?: { presets: string[] };
+    stereoWidth?: { presets: string[] };
+  };
+  applied: PlaybackAudioEffects | null;
+}
+
+export interface ApplyPlaybackAudioEffectsOptions {
+  playbackId: string;
+  effects: PlaybackAudioEffects;
+}
+
 // ===== 注入的全局对象类型（window.SongloftPlugin） =====
 
 /** 宿主客户端能力：播放器命名空间。 */
 export interface SongloftPluginPlayer {
   /** 获取当前播放器状态快照 */
   getState(): Promise<ClientPlayerState>;
+  /** Open the fullscreen host player for the current song. Check player.openPlayer in host capabilities. */
+  openPlayer(): Promise<void>;
+  /** Open the host playback queue. Check player.openQueue in host capabilities. */
+  openQueue(): Promise<void>;
+  /** Request fullscreen playback of a video entry in the server library. */
+  openVideo(options: { id: number }): Promise<void>;
+  /** Query the output's supported effects and this plugin's current playback session. */
+  getAudioEffects(): Promise<PlaybackAudioEffectsState>;
+  /** Replace the temporary effects for this plugin's playback session. */
+  applyAudioEffects(options: ApplyPlaybackAudioEffectsOptions): Promise<PlaybackAudioEffects | null>;
+  /** Restore the user's effects for this plugin's playback session. */
+  clearAudioEffects(options: { playbackId: string }): Promise<void>;
   /** 用歌曲 id 列表替换整个正在播放队列并开始播放 */
   setQueue(ids: number[], options?: SetQueueOptions): Promise<void>;
   /** 追加歌曲到队列末尾（去重，不改变当前播放） */
@@ -132,6 +166,8 @@ export interface SongloftPluginHost {
   isAvailable(): boolean;
   /** 获取宿主信息与能力列表 */
   getInfo(): Promise<HostInfo>;
+  /** Hand an absolute HTTP(S) URL to the operating system. */
+  openExternalUrl(url: string): Promise<void>;
 }
 
 /** 宿主客户端能力：favorite 命名空间。 */
@@ -232,9 +268,25 @@ function requireHost(): SongloftPluginHost {
   return g.host;
 }
 
-/** 播放器控制。所有方法委托注入的 `window.SongloftPlugin.player`。 */
+/** 播放器控制。调用由注入的 `window.SongloftPlugin` 桥接到宿主。 */
 export const player: SongloftPluginPlayer = {
   getState: () => requirePlayer().getState(),
+  openPlayer: async () => {
+    await invokeHost('player', 'openPlayer');
+  },
+  openQueue: async () => {
+    await invokeHost('player', 'openQueue');
+  },
+  openVideo: async ({ id }) => {
+    await invokeHost('player', 'openVideo', { id });
+  },
+  getAudioEffects: () =>
+    invokeHost('player', 'getAudioEffects') as Promise<PlaybackAudioEffectsState>,
+  applyAudioEffects: ({ playbackId, effects }) =>
+    invokeHost('player', 'applyAudioEffects', { playbackId, effects }) as Promise<PlaybackAudioEffects | null>,
+  clearAudioEffects: async ({ playbackId }) => {
+    await invokeHost('player', 'clearAudioEffects', { playbackId });
+  },
   setQueue: (ids, options) => requirePlayer().setQueue(ids, options),
   addToQueue: (ids) => requirePlayer().addToQueue(ids),
   insertToQueue: (index, id) => requirePlayer().insertToQueue(index, id),
@@ -257,6 +309,9 @@ export const player: SongloftPluginPlayer = {
 export const host: SongloftPluginHost = {
   isAvailable: () => isClient(),
   getInfo: () => requireHost().getInfo(),
+  openExternalUrl: async (url) => {
+    await invokeHost('plugin', 'openUrl', { url });
+  },
 };
 
 function requireFavorite(): SongloftPluginFavorite {

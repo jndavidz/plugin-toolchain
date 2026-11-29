@@ -13,5 +13,18 @@
  */
 
 export { invokeHost, type HostCallResult } from './bridge.js'
-export { onPlayerState, onThemeChange, onPush, type PlayerState } from './events.js'
+export { player } from './player.js'
+export { apiGet, apiPost, apiPut, apiDelete } from './api.js'
+export {
+  onPlayerState,
+  onThemeChange,
+  onPush,
+  type PlayerState,
+} from './events.js'
 export { getGlobalProps, getFrameId, getTheme } from './globals.js'
+export { PluginSocket } from './socket.js'
+export type {
+  ApplyPlaybackAudioEffectsOptions,
+  PlaybackAudioEffects,
+  PlaybackAudioEffectsState,
+} from './audio-effects.js'

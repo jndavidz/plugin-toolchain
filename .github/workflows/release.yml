@@ -4,9 +4,15 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '恢复发布的现有 tag，例如 v2.20.0'
+        required: true
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -45,6 +51,8 @@ jobs:
             binary: jsc.exe
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
@@ -81,13 +89,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0  # 需要全部历史，用于生成 release notes
+
+      - name: Checkout publishing tools from workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
 
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org/
 
@@ -95,8 +110,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Ensure npm supports Trusted Publishing (OIDC)
-        # 钉 npm@11(支持 OIDC Trusted Publishing 且兼容 Node 20.17+）；
-        # npm@latest(12.x) 要求 Node ≥22，与本 workflow 的 Node 20 冲突（EBADENGINE）。
+        # npm Trusted Publishing 要求 npm >=11.5.1 和 Node >=22.14。
+        # 钉 npm@11，避免 latest 的下一主版本改变发布环境。
         run: npm install -g npm@11
 
       - name: Build all packages
@@ -104,13 +119,16 @@ jobs:
 
       - name: Verify version matches tag
         id: ver
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -e
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag"; exit 1; }
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          for pkg in plugin-sdk client-sdk plugin-builder create-songloft-plugin jsc; do
+          for pkg in plugin-sdk client-sdk lynx-plugin-sdk plugin-builder create-songloft-plugin jsc; do
             PKG_VER=$(node -p "require('./packages/$pkg/package.json').version")
             if [ "$PKG_VER" != "$VERSION" ]; then
               echo "❌ packages/$pkg/package.json version=$PKG_VER does not match tag=$VERSION"
@@ -138,24 +156,8 @@ jobs:
             echo "✅ $pkg prepared (v$VERSION)"
           done
 
-      - name: Publish all packages to npm
-        # 先发布 jsc 平台子包（被 @songloft/jsc 主包 optionalDependencies 引用）
-        # 再发布其他所有包（含 @songloft/jsc 主包）
-        run: |
-          set -e
-          # 1. Publish jsc platform sub-packages first
-          for pkg in jsc-linux-x64 jsc-linux-arm64 jsc-darwin-x64 jsc-darwin-arm64 jsc-win32-x64 jsc-win32-arm64; do
-            echo "Publishing @songloft/$pkg..."
-            cd "packages/$pkg"
-            npm publish --access public --provenance || echo "⚠️ $pkg publish failed (may already exist)"
-            cd ../..
-          done
-          # 2. Publish remaining packages (plugin-sdk, client-sdk, plugin-builder, create-songloft-plugin, jsc)
-          pnpm --filter "./packages/plugin-sdk" publish --access public --no-git-checks
-          pnpm --filter "./packages/client-sdk" publish --access public --no-git-checks
-          pnpm --filter "./packages/plugin-builder" publish --access public --no-git-checks
-          pnpm --filter "./packages/create-songloft-plugin" publish --access public --no-git-checks
-          pnpm --filter "./packages/jsc" publish --access public --no-git-checks
+      - name: Publish missing packages to npm
+        run: node .release-tools/scripts/publish-missing.mjs
         env:
           NPM_CONFIG_PROVENANCE: 'true'
 
@@ -185,6 +187,7 @@ jobs:
             VER="${TAG#v}"
             echo "- \`@songloft/plugin-sdk@${VER}\`"
             echo "- \`@songloft/client-sdk@${VER}\`"
+            echo "- \`@songloft/lynx-plugin-sdk@${VER}\`"
             echo "- \`@songloft/plugin-builder@${VER}\`"
             echo "- \`create-songloft-plugin@${VER}\`"
             echo "- \`@songloft/jsc@${VER}\`"
