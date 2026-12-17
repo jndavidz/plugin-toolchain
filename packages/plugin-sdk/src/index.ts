@@ -385,6 +385,8 @@ export type { Cookie } from './cookie';
 
 // Re-export types for convenience
 export type {
+  AutoDownloadConfig,
+  AutoDownloadRule,
   Song,
   Playlist,
   HTTPRequest,
@@ -392,6 +394,9 @@ export type {
   PluginManifest,
   Songloft,
   SongloftEvents,
+  SongloftFS,
+  FsAudioTagPatch,
+  FsAudioTagMoveResult,
   SongloftJSEnv,
   SongloftJSEnvCall,
   SongloftJSEnvEvent,

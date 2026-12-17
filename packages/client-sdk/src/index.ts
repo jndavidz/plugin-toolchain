@@ -85,17 +85,30 @@ export interface SetQueueOptions {
 
 /** Temporary host audio effects for a plugin's playback session. */
 export interface PlaybackAudioEffects {
-  equalizer?: { preset: string };
+  /** Equalizer preset, or a fixed 10-band curve in dB (-12..12). */
+  equalizer?: { preset: string; bands?: never } | { preset?: never; bands: number[] };
   reverb?: { preset: string };
   stereoWidth?: { preset: string };
+  /** Equal-power stereo pan. Hosts without this bit reject the request. */
+  rotation?: { rateHz: number; depth: number };
+  dynamics?: { preset: string };
+  texture?: { preset: string };
+  surround?: { preset: string };
 }
 
 export interface PlaybackAudioEffectsState {
   playbackId: string | null;
   supported: {
-    equalizer?: { presets: string[] };
+    equalizer?: {
+      presets: string[];
+      bands?: { count: 10; min: -12; max: 12 };
+    };
     reverb?: { presets: string[] };
     stereoWidth?: { presets: string[] };
+    rotation?: { rate: [number, number]; depth: [number, number] };
+    dynamics?: { presets: string[] };
+    texture?: { presets: string[] };
+    surround?: { presets: string[] };
   };
   applied: PlaybackAudioEffects | null;
 }
@@ -103,6 +116,25 @@ export interface PlaybackAudioEffectsState {
 export interface ApplyPlaybackAudioEffectsOptions {
   playbackId: string;
   effects: PlaybackAudioEffects;
+}
+
+/** State of the plugin-owned "now playing" lyric line used by Bluetooth car kits. */
+export interface NotificationLyricState {
+  /** Whether this host can write the system now-playing title/artist. */
+  available: boolean;
+  /** Whether the calling plugin currently owns the line. */
+  active: boolean;
+  /** Current plugin lyric line; null when unowned. */
+  line: string | null;
+  /** Whether the line occupies the title row (false: subtitle/artist row). */
+  inTitle: boolean | null;
+}
+
+export interface SetNotificationLyricOptions {
+  /** Lyric line; blank string is treated as null. */
+  line: string | null;
+  /** Put the line in the title row. Defaults to true. */
+  inTitle?: boolean;
 }
 
 // ===== 注入的全局对象类型（window.SongloftPlugin） =====
@@ -123,6 +155,12 @@ export interface SongloftPluginPlayer {
   applyAudioEffects(options: ApplyPlaybackAudioEffectsOptions): Promise<PlaybackAudioEffects | null>;
   /** Restore the user's effects for this plugin's playback session. */
   clearAudioEffects(options: { playbackId: string }): Promise<void>;
+  /** Read the plugin-owned now-playing lyric line (car Bluetooth title). */
+  getNotificationLyric(): Promise<NotificationLyricState>;
+  /** Take over the now-playing lyric line until clearNotificationLyric(). */
+  setNotificationLyric(options: SetNotificationLyricOptions): Promise<{ line: string | null; inTitle: boolean }>;
+  /** Release the lyric line and restore the host's current line. */
+  clearNotificationLyric(): Promise<{ cleared: boolean }>;
   /** 用歌曲 id 列表替换整个正在播放队列并开始播放 */
   setQueue(ids: number[], options?: SetQueueOptions): Promise<void>;
   /** 追加歌曲到队列末尾（去重，不改变当前播放） */
@@ -188,6 +226,8 @@ export interface SongloftPluginFavorite {
   refresh(songId?: number, isFavorited?: boolean): Promise<void>;
 }
 
+type NotificationLyricMethods = 'getNotificationLyric' | 'setNotificationLyric' | 'clearNotificationLyric';
+
 /**
  * 注入到页面的 `window.SongloftPlugin` 全局对象。
  * 由主程序 common.js 注入到所有插件 HTML 页面。此处仅声明本 SDK 依赖的成员，
@@ -201,7 +241,9 @@ export interface SongloftPluginFavorite {
  */
 export interface SongloftPluginGlobal {
   host?: SongloftPluginHost;
-  player?: SongloftPluginPlayer;
+  /** Notification lyric wrappers depend on the version of the injected script. */
+  player?: Omit<SongloftPluginPlayer, NotificationLyricMethods> &
+    Partial<Pick<SongloftPluginPlayer, NotificationLyricMethods>>;
   favorite?: SongloftPluginFavorite;
   /**
    * 通用宿主调用出口。`host` / `player` / `favorite` / `getCookies` 都是它的
@@ -256,7 +298,7 @@ export function isClient(): boolean {
   return !!(g && g.host && typeof g.host.isAvailable === 'function' && g.host.isAvailable());
 }
 
-function requirePlayer(): SongloftPluginPlayer {
+function requirePlayer(): NonNullable<SongloftPluginGlobal['player']> {
   const g = getGlobal();
   if (!g || !g.player) throw new Error(NOT_AVAILABLE_MSG);
   return g.player;
@@ -287,6 +329,12 @@ export const player: SongloftPluginPlayer = {
   clearAudioEffects: async ({ playbackId }) => {
     await invokeHost('player', 'clearAudioEffects', { playbackId });
   },
+  getNotificationLyric: () =>
+    invokeHost('player', 'getNotificationLyric') as Promise<NotificationLyricState>,
+  setNotificationLyric: ({ line, inTitle }) =>
+    invokeHost('player', 'setNotificationLyric', { line, inTitle }) as Promise<{ line: string | null; inTitle: boolean }>,
+  clearNotificationLyric: () =>
+    invokeHost('player', 'clearNotificationLyric') as Promise<{ cleared: boolean }>,
   setQueue: (ids, options) => requirePlayer().setQueue(ids, options),
   addToQueue: (ids) => requirePlayer().addToQueue(ids),
   insertToQueue: (index, id) => requirePlayer().insertToQueue(index, id),
